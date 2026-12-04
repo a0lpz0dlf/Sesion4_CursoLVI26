@@ -32,6 +32,25 @@ Para trabajar con uno, ábrelo y guarda una copia en tu Drive (*Archivo > Guarda
 
 Sesión «Asistentes virtuales y gemelos digitales». El material está en la carpeta `Día presencial 2`.
 
+### Asistentes virtuales
+
+| Fichero | Contenido |
+| --- | --- |
+| `Asistentes virtuales - Teoria (alumnos).html` | Teoría de la sesión: qué es un LLM, tokens, contexto y temperatura, ingeniería de prompts, alucinaciones, herramientas, MCP, RAG, estado del asistente y cómo se prueba |
+| `Cuaderno practico - Asistentes virtuales (alumnos).ipynb` | Cuaderno práctico en dos partes: ingeniería de prompts y construcción de un asistente propio |
+
+La teoría es una presentación en HTML. GitHub muestra su código, no la presentación. Descárguela con el botón *Download raw file* y ábrala en el navegador.
+
+El cuaderno se trabaja en dos momentos. La Parte 1 (ingeniería de prompts) va después de las diapositivas 1 a 24 de la teoría. La Parte 2 (herramientas, RAG, estado, evaluación y un asistente propio) va después de las diapositivas 25 a 36 y de la demostración del gemelo digital.
+
+Para que el cuaderno consulte un modelo de IA necesita su propia clave de API. Gemini (Google AI Studio) y Groq la ofrecen gratis. El cuaderno la pide en una casilla oculta y no la guarda en el archivo. Sin clave, funciona en modo `sin_conexion`: muestra cada prompt para copiarlo en su chat habitual y enseña una respuesta de ejemplo.
+
+| Cuaderno | Para qué sirve | Enlace |
+| --- | --- | --- |
+| Asistentes virtuales | Ingeniería de prompts y construcción de un asistente con herramientas y RAG | [Abrir en Colab](https://colab.research.google.com/github/a0lpz0dlf/Sesion4_CursoLVI26/blob/main/D%C3%ADa%20presencial%202/Cuaderno%20practico%20-%20Asistentes%20virtuales%20%28alumnos%29.ipynb) |
+
+Para trabajar con él, ábralo y guarde una copia en su Drive (*Archivo > Guardar una copia en Drive*).
+
 ### Gemelos digitales
 
 | Fichero | Contenido |
