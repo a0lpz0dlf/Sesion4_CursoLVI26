@@ -1,0 +1,32 @@
+{
+  "@context": {
+    "sdm": "https://smartdatamodels.org/",
+    "curso": "https://curso-ia-agro.example/modelo/",
+    "schema": "https://schema.org/",
+
+    "WeatherObserved": "sdm:dataModel.Weather/WeatherObserved",
+    "AgriParcelRecord": "sdm:dataModel.Agrifood/AgriParcelRecord",
+    "ReferenceEvapotranspiration": "curso:ReferenceEvapotranspiration",
+
+    "name": "schema:name",
+    "description": "schema:description",
+    "dateObserved": "sdm:dateObserved",
+    "source": "sdm:source",
+    "stationName": "sdm:dataModel.Weather/stationName",
+
+    "temperature": "sdm:temperature",
+    "relativeHumidity": "sdm:relativeHumidity",
+    "precipitation": "sdm:precipitation",
+    "windSpeed": "sdm:windSpeed",
+
+    "soilMoistureVwc": "sdm:dataModel.Agrifood/soilMoistureVwc",
+    "soilTemperature": "sdm:dataModel.Agrifood/soilTemperature",
+
+    "et0": "curso:et0",
+    "temperatureMax": "curso:temperatureMax",
+    "temperatureMin": "curso:temperatureMin",
+    "extraterrestrialRadiation": "curso:extraterrestrialRadiation",
+    "calculationMethod": "curso:calculationMethod",
+    "refWeatherObserved": "sdm:dataModel.Weather/refWeatherObserved"
+  }
+}

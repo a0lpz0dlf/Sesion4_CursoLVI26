@@ -1,0 +1,11 @@
+# Carga automática de los paneles guardados en la carpeta grafana/dashboards
+apiVersion: 1
+
+providers:
+  - name: plataforma
+    folder: Plataforma
+    type: file
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

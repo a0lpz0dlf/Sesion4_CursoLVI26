@@ -1,0 +1,21 @@
+# Conexión del panel con la base de datos de la plataforma (TimescaleDB = PostgreSQL)
+apiVersion: 1
+
+datasources:
+  - name: Almacén de la plataforma
+    uid: almacen
+    type: postgres
+    access: proxy
+    url: timescale-db:5432
+    user: orion
+    isDefault: true
+    editable: true
+    secureJsonData:
+      password: orion
+    jsonData:
+      database: orion
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: true
+      maxOpenConns: 10
+      maxIdleConns: 5

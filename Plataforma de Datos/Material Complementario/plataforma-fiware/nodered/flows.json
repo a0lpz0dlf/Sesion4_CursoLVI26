@@ -1,0 +1,837 @@
+[
+  {
+    "id": "cfg001",
+    "type": "postgreSQLConfig",
+    "name": "Almacén (TimescaleDB)",
+    "host": "PGHOST",
+    "hostFieldType": "env",
+    "port": "5432",
+    "portFieldType": "num",
+    "database": "PGDATABASE",
+    "databaseFieldType": "env",
+    "ssl": "false",
+    "sslFieldType": "bool",
+    "applicationName": "node-red",
+    "applicationNameType": "str",
+    "max": "5",
+    "maxFieldType": "num",
+    "idle": "1000",
+    "idleFieldType": "num",
+    "connectionTimeout": "10000",
+    "connectionTimeoutFieldType": "num",
+    "user": "",
+    "userFieldType": "env",
+    "userEnv": "PGUSER",
+    "password": "",
+    "passwordFieldType": "env",
+    "passwordEnv": "PGPASSWORD"
+  },
+  {
+    "id": "tab002",
+    "type": "tab",
+    "label": "1 · Captura (Open-Meteo)",
+    "disabled": false,
+    "info": "PROCESO 1 · INGESTA\n\nCada 15 minutos pregunta a Open-Meteo por el dato horario de la finca y guarda en la plataforma solo las horas que todavía no tiene. La primera vez trae los últimos 7 días.\n\nLa ubicación se cambia en el fichero .env (LATITUD y LONGITUD)."
+  },
+  {
+    "id": "n003",
+    "type": "comment",
+    "z": "tab002",
+    "name": "PROCESO 1 · Trae el dato horario de Open-Meteo y guarda en la plataforma las horas nuevas",
+    "x": 410,
+    "y": 40,
+    "wires": [],
+    "info": ""
+  },
+  {
+    "id": "n004",
+    "type": "debug",
+    "z": "tab002",
+    "name": "Errores al guardar",
+    "x": 800,
+    "y": 300,
+    "wires": [],
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto"
+  },
+  {
+    "id": "n005",
+    "type": "function",
+    "z": "tab002",
+    "name": "¿Guardado?",
+    "x": 590,
+    "y": 300,
+    "wires": [
+      [
+        "n004"
+      ]
+    ],
+    "func": "// Cuenta lo guardado y lo muestra bajo el nodo. Solo deja pasar los errores.\nconst ok = msg.statusCode >= 200 && msg.statusCode < 300;\nconst c = context.get('c') || { ok: 0, mal: 0 };\nok ? c.ok++ : c.mal++;\ncontext.set('c', c);\nif (ok && msg.etiqueta > (flow.get('ultimaHora') || '')) flow.set('ultimaHora', msg.etiqueta);\nnode.status({ fill: c.mal ? 'red' : 'green', shape: 'dot',\n              text: c.ok + ' guardados' + (c.mal ? ' · ' + c.mal + ' errores' : '') + (msg.etiqueta ? ' · último: ' + msg.etiqueta : '') });\nif (ok) return null;\nmsg.payload = { error: 'Orion-LD respondió ' + msg.statusCode, detalle: msg.payload };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+  },
+  {
+    "id": "n006",
+    "type": "http request",
+    "z": "tab002",
+    "name": "Guardar en Orion-LD",
+    "x": 380,
+    "y": 300,
+    "wires": [
+      [
+        "n005"
+      ]
+    ],
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": []
+  },
+  {
+    "id": "n007",
+    "type": "delay",
+    "z": "tab002",
+    "name": "20 por segundo",
+    "x": 160,
+    "y": 300,
+    "wires": [
+      [
+        "n006"
+      ]
+    ],
+    "pauseType": "rate",
+    "timeout": "5",
+    "timeoutUnits": "seconds",
+    "rate": "20",
+    "nbRateUnits": "1",
+    "rateUnits": "second",
+    "randomFirst": "1",
+    "randomLast": "5",
+    "randomUnits": "seconds",
+    "drop": false,
+    "allowrate": false,
+    "outputs": 1
+  },
+  {
+    "id": "n008",
+    "type": "debug",
+    "z": "tab002",
+    "name": "Ver respuesta de Open-Meteo",
+    "x": 800,
+    "y": 200,
+    "wires": [],
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto"
+  },
+  {
+    "id": "n009",
+    "type": "function",
+    "z": "tab002",
+    "name": "Traducir a formato estándar",
+    "x": 810,
+    "y": 120,
+    "wires": [
+      [
+        "n007"
+      ]
+    ],
+    "func": "// 2) Traducir la respuesta de Open-Meteo al formato estándar de la plataforma (NGSI-LD).\n//    Open-Meteo devuelve una lista por variable; aquí formamos una \"entidad\" por cada hora.\nconst h = msg.payload && msg.payload.hourly;\nif (!h || !h.time) { node.error('Respuesta inesperada de Open-Meteo', msg); return null; }\n\nconst parcela  = env.get('PARCELA_ID') || 'finca-experimental';\nconst lat      = Number(env.get('LATITUD') || 37.586);\nconst lon      = Number(env.get('LONGITUD') || -4.638);\nconst ahora    = new Date().toISOString().slice(0, 16);      // \"2026-12-02T10:15\" (UTC)\nconst ultima   = flow.get('ultimaHora') || '';\n\nconst mensajes = [];\nfor (let i = 0; i < h.time.length; i++) {\n    const hora = h.time[i];                                   // \"2026-12-02T10:00\" (UTC)\n    if (hora > ahora) continue;                               // las horas futuras son previsión: no se guardan\n    if (hora <= ultima) continue;                             // ya guardada\n    if (h.temperature_2m[i] === null) continue;               // sin dato\n\n    const instante = hora + ':00Z';\n    const dato = (valor, unidad) => ({ type: 'Property', value: valor, unitCode: unidad, observedAt: instante });\n\n    const entidad = {\n        id: 'urn:ngsi-ld:WeatherObserved:' + parcela,\n        type: 'WeatherObserved',\n        dateObserved:     { type: 'Property', value: { '@type': 'DateTime', '@value': instante } },\n        temperature:      dato(h.temperature_2m[i], 'CEL'),                    // °C\n        relativeHumidity: dato(h.relative_humidity_2m[i] / 100, 'C62'),        // de % a tanto por uno\n        precipitation:    dato(h.precipitation[i], 'MMT'),                     // mm en esa hora\n        windSpeed:        dato(h.wind_speed_10m[i], 'KMH'),                    // km/h\n        location: { type: 'GeoProperty', value: { type: 'Point', coordinates: [lon, lat] } },\n        source:   { type: 'Property', value: 'https://open-meteo.com' },\n        '@context': env.get('LD_CONTEXT') || 'http://context/context.jsonld'\n    };\n\n    mensajes.push({\n        etiqueta: hora,\n        method: 'POST',\n        url: (env.get('ORION_URL') || 'http://orion:1026') + '/ngsi-ld/v1/entityOperations/upsert?options=update',\n        headers: { 'Content-Type': 'application/ld+json' },\n        payload: [entidad]\n    });\n}\nnode.status({ fill: 'blue', shape: 'dot', text: mensajes.length + ' horas nuevas · ' + ahora + ' UTC' });\nreturn [mensajes];        // un mensaje por hora nueva",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+  },
+  {
+    "id": "n010",
+    "type": "http request",
+    "z": "tab002",
+    "name": "Pedir a Open-Meteo",
+    "x": 570,
+    "y": 120,
+    "wires": [
+      [
+        "n009",
+        "n008"
+      ]
+    ],
+    "method": "use",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": []
+  },
+  {
+    "id": "n011",
+    "type": "function",
+    "z": "tab002",
+    "name": "Preparar petición",
+    "x": 370,
+    "y": 120,
+    "wires": [
+      [
+        "n010"
+      ]
+    ],
+    "func": "// 1) ¿Qué le pedimos a Open-Meteo?\n// La primera vez, los últimos 7 días; después basta con el último día.\nconst base = env.get('OPENMETEO_URL') || 'https://api.open-meteo.com';\nconst lat = env.get('LATITUD') || '37.586';\nconst lon = env.get('LONGITUD') || '-4.638';\nconst dias = flow.get('ultimaHora') ? 1 : 7;\n\nmsg.method = 'GET';\nmsg.headers = {};\nmsg.url = base + '/v1/forecast?latitude=' + lat + '&longitude=' + lon +\n          '&hourly=temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m' +\n          '&past_days=' + dias + '&forecast_days=1&timezone=UTC';\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+  },
+  {
+    "id": "n012",
+    "type": "inject",
+    "z": "tab002",
+    "name": "Al arrancar y cada 15 min",
+    "x": 150,
+    "y": 120,
+    "wires": [
+      [
+        "n011"
+      ]
+    ],
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "900",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 8,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date"
+  },
+  {
+    "id": "tab013",
+    "type": "tab",
+    "label": "2 · Cálculo (ET0)",
+    "disabled": false,
+    "info": "PROCESO 2 · PROCESADO\n\nCada 5 minutos pregunta a la base de datos qué días tienen meteorología completa y todavía no tienen ET0. Para cada uno calcula la evapotranspiración de referencia con la fórmula de Hargreaves-Samani y devuelve el resultado a la plataforma.\n\nET0 = 0,0023 · Ra · (Tmedia + 17,8) · raíz(Tmax − Tmin)"
+  },
+  {
+    "id": "n014",
+    "type": "comment",
+    "z": "tab013",
+    "name": "PROCESO 2 · Lee de la base de datos los días sin ET0, la calcula y devuelve el resultado",
+    "x": 400,
+    "y": 40,
+    "wires": [],
+    "info": ""
+  },
+  {
+    "id": "n015",
+    "type": "debug",
+    "z": "tab013",
+    "name": "Errores al guardar",
+    "x": 800,
+    "y": 300,
+    "wires": [],
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto"
+  },
+  {
+    "id": "n016",
+    "type": "function",
+    "z": "tab013",
+    "name": "¿Guardado?",
+    "x": 590,
+    "y": 300,
+    "wires": [
+      [
+        "n015"
+      ]
+    ],
+    "func": "// Cuenta lo guardado y lo muestra bajo el nodo. Solo deja pasar los errores.\nconst ok = msg.statusCode >= 200 && msg.statusCode < 300;\nconst c = context.get('c') || { ok: 0, mal: 0 };\nok ? c.ok++ : c.mal++;\ncontext.set('c', c);\n\nnode.status({ fill: c.mal ? 'red' : 'green', shape: 'dot',\n              text: c.ok + ' guardados' + (c.mal ? ' · ' + c.mal + ' errores' : '') + (msg.etiqueta ? ' · último: ' + msg.etiqueta : '') });\nif (ok) return null;\nmsg.payload = { error: 'Orion-LD respondió ' + msg.statusCode, detalle: msg.payload };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+  },
+  {
+    "id": "n017",
+    "type": "http request",
+    "z": "tab013",
+    "name": "Guardar en Orion-LD",
+    "x": 380,
+    "y": 300,
+    "wires": [
+      [
+        "n016"
+      ]
+    ],
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": []
+  },
+  {
+    "id": "n018",
+    "type": "debug",
+    "z": "tab013",
+    "name": "ET0 calculada",
+    "x": 850,
+    "y": 120,
+    "wires": [],
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "resumen",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto"
+  },
+  {
+    "id": "n019",
+    "type": "delay",
+    "z": "tab013",
+    "name": "5 por segundo",
+    "x": 160,
+    "y": 300,
+    "wires": [
+      [
+        "n017"
+      ]
+    ],
+    "pauseType": "rate",
+    "timeout": "5",
+    "timeoutUnits": "seconds",
+    "rate": "5",
+    "nbRateUnits": "1",
+    "rateUnits": "second",
+    "randomFirst": "1",
+    "randomLast": "5",
+    "randomUnits": "seconds",
+    "drop": false,
+    "allowrate": false,
+    "outputs": 1
+  },
+  {
+    "id": "n020",
+    "type": "function",
+    "z": "tab013",
+    "name": "Calcular ET0 (Hargreaves)",
+    "x": 620,
+    "y": 120,
+    "wires": [
+      [
+        "n018",
+        "n019"
+      ]
+    ],
+    "func": "// Calcular la ET0 de cada día pendiente con Hargreaves-Samani (1985):\n//     ET0 = 0,0023 · Ra · (Tmedia + 17,8) · raíz(Tmax − Tmin)        [mm/día]\n// Ra es la radiación solar que llega al exterior de la atmósfera. No se mide:\n// se calcula con la latitud y el día del año (FAO-56, ecuación 21).\nconst filas = msg.payload || [];\nif (!filas.length) { node.status({ fill: 'grey', shape: 'ring', text: 'nada pendiente' }); return null; }\n\nconst parcela = env.get('PARCELA_ID') || 'finca-experimental';\nconst latitud = Number(env.get('LATITUD') || 37.586);\n\nfunction radiacionExtraterrestre(latGrados, diaDelAnio) {       // en mm/día de agua evaporable\n    const fi    = latGrados * Math.PI / 180;\n    const dr    = 1 + 0.033 * Math.cos(2 * Math.PI / 365 * diaDelAnio);\n    const delta = 0.409 * Math.sin(2 * Math.PI / 365 * diaDelAnio - 1.39);\n    const ws    = Math.acos(-Math.tan(fi) * Math.tan(delta));\n    const Ra    = (24 * 60 / Math.PI) * 0.0820 * dr *\n                  (ws * Math.sin(fi) * Math.sin(delta) + Math.cos(fi) * Math.cos(delta) * Math.sin(ws));   // MJ/m²/día\n    return Ra * 0.408;                                           // 1 MJ/m² evapora 0,408 mm\n}\n\nconst mensajes = filas.map(f => {\n    const fecha  = new Date(f.dia + 'T00:00:00Z');\n    const diaDelAnio = Math.round((fecha - Date.UTC(fecha.getUTCFullYear(), 0, 0)) / 86400000);\n    const tmax = Number(f.tmax_c), tmin = Number(f.tmin_c);\n    const tmedia = (tmax + tmin) / 2;\n    const ra  = radiacionExtraterrestre(latitud, diaDelAnio);\n    const et0 = 0.0023 * ra * (tmedia + 17.8) * Math.sqrt(Math.max(tmax - tmin, 0));\n\n    const instante = f.dia + 'T00:00:00Z';\n    const dato = (valor, unidad) => Object.assign({ type: 'Property', value: valor, observedAt: instante },\n                                                  unidad ? { unitCode: unidad } : {});\n    const entidad = {\n        id: 'urn:ngsi-ld:ReferenceEvapotranspiration:' + parcela,\n        type: 'ReferenceEvapotranspiration',\n        et0:                       dato(+et0.toFixed(2), 'MMT'),      // mm/día\n        temperatureMax:            dato(tmax, 'CEL'),\n        temperatureMin:            dato(tmin, 'CEL'),\n        extraterrestrialRadiation: dato(+ra.toFixed(2), 'MMT'),       // mm/día\n        calculationMethod:         { type: 'Property', value: 'Hargreaves-Samani (1985)' },\n        refWeatherObserved:        { type: 'Relationship', object: 'urn:ngsi-ld:WeatherObserved:' + parcela },\n        '@context': env.get('LD_CONTEXT') || 'http://context/context.jsonld'\n    };\n    return {\n        etiqueta: f.dia + ' → ' + et0.toFixed(2) + ' mm',\n        resumen: { dia: f.dia, tmax_c: tmax, tmin_c: tmin, ra_mm_dia: +ra.toFixed(2), et0_mm_dia: +et0.toFixed(2) },\n        method: 'POST',\n        url: (env.get('ORION_URL') || 'http://orion:1026') + '/ngsi-ld/v1/entityOperations/upsert?options=update',\n        headers: { 'Content-Type': 'application/ld+json' },\n        payload: [entidad]\n    };\n});\nnode.status({ fill: 'blue', shape: 'dot', text: mensajes.length + ' días calculados' });\nreturn [mensajes];",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+  },
+  {
+    "id": "n021",
+    "type": "postgresql",
+    "z": "tab013",
+    "name": "Días con meteo y sin ET0",
+    "x": 360,
+    "y": 120,
+    "wires": [
+      [
+        "n020"
+      ]
+    ],
+    "query": "-- Días con las 24 horas de meteorología y todavía sin ET0 calculada\nSELECT m.dia::text AS dia, m.tmax_c, m.tmin_c\nFROM meteo_diaria m\nLEFT JOIN et0_diaria e ON e.dia = m.dia AND e.parcela_id = m.parcela_id\nWHERE m.horas_con_dato >= 24\n  AND e.dia IS NULL\nORDER BY m.dia;",
+    "postgreSQLConfig": "cfg001",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1
+  },
+  {
+    "id": "n022",
+    "type": "inject",
+    "z": "tab013",
+    "name": "Cada 5 min",
+    "x": 130,
+    "y": 120,
+    "wires": [
+      [
+        "n021"
+      ]
+    ],
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "300",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 40,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date"
+  },
+  {
+    "id": "tab023",
+    "type": "tab",
+    "label": "3 · Sonda simulada",
+    "disabled": false,
+    "info": "PROCESO 3 · Un sensor que no existe\n\nGenera cada 10 segundos una lectura inventada de humedad y temperatura de suelo, para ver el panel moverse en directo. La humedad baja poco a poco y sube de golpe cuando «se riega».\n\nEn una finca real, este proceso se sustituiría por la sonda de verdad."
+  },
+  {
+    "id": "n024",
+    "type": "comment",
+    "z": "tab023",
+    "name": "PROCESO 3 · Sonda de suelo inventada: una lectura cada 10 segundos para ver el panel en directo",
+    "x": 420,
+    "y": 40,
+    "wires": [],
+    "info": ""
+  },
+  {
+    "id": "n025",
+    "type": "debug",
+    "z": "tab023",
+    "name": "Errores al guardar",
+    "x": 820,
+    "y": 220,
+    "wires": [],
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto"
+  },
+  {
+    "id": "n026",
+    "type": "function",
+    "z": "tab023",
+    "name": "¿Guardado?",
+    "x": 800,
+    "y": 120,
+    "wires": [
+      [
+        "n025"
+      ]
+    ],
+    "func": "// Cuenta lo guardado y lo muestra bajo el nodo. Solo deja pasar los errores.\nconst ok = msg.statusCode >= 200 && msg.statusCode < 300;\nconst c = context.get('c') || { ok: 0, mal: 0 };\nok ? c.ok++ : c.mal++;\ncontext.set('c', c);\n\nnode.status({ fill: c.mal ? 'red' : 'green', shape: 'dot',\n              text: c.ok + ' guardados' + (c.mal ? ' · ' + c.mal + ' errores' : '') + (msg.etiqueta ? ' · último: ' + msg.etiqueta : '') });\nif (ok) return null;\nmsg.payload = { error: 'Orion-LD respondió ' + msg.statusCode, detalle: msg.payload };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+  },
+  {
+    "id": "n027",
+    "type": "http request",
+    "z": "tab023",
+    "name": "Guardar en Orion-LD",
+    "x": 580,
+    "y": 120,
+    "wires": [
+      [
+        "n026"
+      ]
+    ],
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": []
+  },
+  {
+    "id": "n028",
+    "type": "debug",
+    "z": "tab023",
+    "name": "Ver lectura",
+    "x": 560,
+    "y": 200,
+    "wires": [],
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto"
+  },
+  {
+    "id": "n029",
+    "type": "function",
+    "z": "tab023",
+    "name": "Inventar lectura",
+    "x": 350,
+    "y": 120,
+    "wires": [
+      [
+        "n027",
+        "n028"
+      ]
+    ],
+    "func": "// Lectura inventada de una sonda de suelo: se seca poco a poco y, al llegar al 18 %, «se riega».\nlet s = flow.get('sonda') || { humedad: 0.30 };\ns.humedad -= 0.0012 + Math.random() * 0.0010;\nif (s.humedad < 0.18) s.humedad = 0.33 + Math.random() * 0.02;           // riego\nflow.set('sonda', s);\n\nconst ahora = new Date();\nconst hora  = ahora.getUTCHours() + ahora.getUTCMinutes() / 60;\nconst temperatura = 15 + 3 * Math.sin((hora - 9) / 24 * 2 * Math.PI) + (Math.random() - 0.5) * 0.2;\n\nconst instante = ahora.toISOString().slice(0, 19) + 'Z';\nconst parcela  = env.get('PARCELA_ID') || 'finca-experimental';\n\nmsg.etiqueta = (s.humedad * 100).toFixed(1) + ' %';\nmsg.method  = 'POST';\nmsg.url     = (env.get('ORION_URL') || 'http://orion:1026') + '/ngsi-ld/v1/entityOperations/upsert?options=update';\nmsg.headers = { 'Content-Type': 'application/ld+json' };\nmsg.payload = [{\n    id: 'urn:ngsi-ld:AgriParcelRecord:' + parcela + '-sonda-simulada',\n    type: 'AgriParcelRecord',\n    soilMoistureVwc: { type: 'Property', value: +s.humedad.toFixed(4), unitCode: 'C62', observedAt: instante },   // tanto por uno\n    soilTemperature: { type: 'Property', value: +temperatura.toFixed(2), unitCode: 'CEL', observedAt: instante },\n    source: { type: 'Property', value: 'simulado' },\n    '@context': env.get('LD_CONTEXT') || 'http://context/context.jsonld'\n}];\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+  },
+  {
+    "id": "n030",
+    "type": "inject",
+    "z": "tab023",
+    "name": "Cada 10 s",
+    "x": 140,
+    "y": 120,
+    "wires": [
+      [
+        "n029"
+      ]
+    ],
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "10",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 15,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date"
+  },
+  {
+    "id": "tab031",
+    "type": "tab",
+    "label": "4 · Consultas",
+    "disabled": false,
+    "info": "Botones para preguntar a la plataforma. Pulsa el cuadradito de la izquierda de cada nodo y mira la respuesta en la pestaña «debug» (icono del insecto, a la derecha)."
+  },
+  {
+    "id": "n032",
+    "type": "comment",
+    "z": "tab031",
+    "name": "Preguntar al broker (estado actual)",
+    "x": 170,
+    "y": 40,
+    "wires": [],
+    "info": ""
+  },
+  {
+    "id": "n033",
+    "type": "debug",
+    "z": "tab031",
+    "name": "Respuesta",
+    "x": 840,
+    "y": 120,
+    "wires": [],
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto"
+  },
+  {
+    "id": "n034",
+    "type": "http request",
+    "z": "tab031",
+    "name": "Preguntar a Orion-LD",
+    "x": 650,
+    "y": 120,
+    "wires": [
+      [
+        "n033"
+      ]
+    ],
+    "method": "use",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": []
+  },
+  {
+    "id": "n035",
+    "type": "function",
+    "z": "tab031",
+    "name": "Preparar pregunta",
+    "x": 430,
+    "y": 120,
+    "wires": [
+      [
+        "n034"
+      ]
+    ],
+    "func": "// Pregunta al Context Broker (Orion-LD) por su API estándar\nconst ctx = env.get('LD_CONTEXT') || 'http://context/context.jsonld';\nmsg.method  = 'GET';\nmsg.url     = (env.get('ORION_URL') || 'http://orion:1026') + msg.payload;\nmsg.headers = { 'Link': '<' + ctx + '>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"' };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+  },
+  {
+    "id": "n036",
+    "type": "inject",
+    "z": "tab031",
+    "name": "Última meteo de la finca",
+    "x": 170,
+    "y": 80,
+    "wires": [
+      [
+        "n035"
+      ]
+    ],
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "/ngsi-ld/v1/entities?type=WeatherObserved&options=keyValues",
+    "payloadType": "str"
+  },
+  {
+    "id": "n037",
+    "type": "inject",
+    "z": "tab031",
+    "name": "Última ET0 calculada",
+    "x": 160,
+    "y": 120,
+    "wires": [
+      [
+        "n035"
+      ]
+    ],
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "/ngsi-ld/v1/entities?type=ReferenceEvapotranspiration&options=keyValues",
+    "payloadType": "str"
+  },
+  {
+    "id": "n038",
+    "type": "inject",
+    "z": "tab031",
+    "name": "Última lectura de la sonda",
+    "x": 180,
+    "y": 160,
+    "wires": [
+      [
+        "n035"
+      ]
+    ],
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "/ngsi-ld/v1/entities?type=AgriParcelRecord&options=keyValues",
+    "payloadType": "str"
+  },
+  {
+    "id": "n039",
+    "type": "comment",
+    "z": "tab031",
+    "name": "Preguntar a la base de datos (histórico)",
+    "x": 180,
+    "y": 260,
+    "wires": [],
+    "info": ""
+  },
+  {
+    "id": "n040",
+    "type": "debug",
+    "z": "tab031",
+    "name": "Filas de la tabla",
+    "x": 680,
+    "y": 340,
+    "wires": [],
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto"
+  },
+  {
+    "id": "n041",
+    "type": "postgresql",
+    "z": "tab031",
+    "name": "Consultar tabla",
+    "x": 460,
+    "y": 340,
+    "wires": [
+      [
+        "n040"
+      ]
+    ],
+    "query": "{{{msg.payload}}}",
+    "postgreSQLConfig": "cfg001",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1
+  },
+  {
+    "id": "n042",
+    "type": "inject",
+    "z": "tab031",
+    "name": "Últimas 5 horas de meteo",
+    "x": 180,
+    "y": 300,
+    "wires": [
+      [
+        "n041"
+      ]
+    ],
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "SELECT to_char(fecha_hora_utc, 'YYYY-MM-DD HH24:MI') AS fecha_hora_utc, temperatura_c, humedad_rel_pct, precipitacion_mm, viento_kmh FROM meteo ORDER BY 1 DESC LIMIT 5",
+    "payloadType": "str"
+  },
+  {
+    "id": "n043",
+    "type": "inject",
+    "z": "tab031",
+    "name": "Resumen por día",
+    "x": 150,
+    "y": 340,
+    "wires": [
+      [
+        "n041"
+      ]
+    ],
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "SELECT dia::text AS dia, tmax_c, tmin_c, tmedia_c, lluvia_mm, horas_con_dato FROM meteo_diaria ORDER BY 1 DESC LIMIT 8",
+    "payloadType": "str"
+  },
+  {
+    "id": "n044",
+    "type": "inject",
+    "z": "tab031",
+    "name": "ET0 de cada día",
+    "x": 150,
+    "y": 380,
+    "wires": [
+      [
+        "n041"
+      ]
+    ],
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "SELECT dia::text AS dia, et0_mm_dia, tmax_c, tmin_c, ra_mm_dia FROM et0_diaria ORDER BY 1 DESC",
+    "payloadType": "str"
+  }
+]
